@@ -1,0 +1,59 @@
+services:
+  db:
+    image: postgres:16
+    container_name: comp_structure_db
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "${DB_PORT}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}" ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: .
+    container_name: comp_structure_migrate
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    command: [ "alembic", "upgrade", "head" ]
+    restart: "no"
+
+  api:
+    build: .
+    container_name: comp_structure_api
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./app:/app/app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [ "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload" ]
+
+  tests:
+    build: .
+    container_name: comp_structure_tests
+    env_file:
+      - .env
+    volumes:
+      - ./app:/app/app
+      - ./tests:/app/tests
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [ "pytest", "-v" ]
+    restart: "no"
+
+volumes:
+  postgres_data:
